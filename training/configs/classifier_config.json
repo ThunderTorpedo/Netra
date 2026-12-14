@@ -1,0 +1,44 @@
+{
+  "system": "NETRA Dual-Tier Diabetic Retinopathy Diagnostic System",
+  "num_classes": 5,
+  "class_names": [
+    "No DR",
+    "Mild NPDR",
+    "Moderate NPDR",
+    "Severe NPDR",
+    "Proliferative DR"
+  ],
+  "optical_restoration": {
+    "enabled": true,
+    "method": "CIE L*a*b* Luminance CLAHE + Gaussian Unsharp Masking",
+    "clahe_clip_limit": 2.0,
+    "clahe_tile_grid": [8, 8],
+    "unsharp_sigma": 3.0
+  },
+  "tiers": {
+    "tier1_hospital": {
+      "architecture": "convnext_base",
+      "model_name": "ConvNeXt-Tier1-Hospital-28k-Balanced",
+      "input_size": [256, 256],
+      "parameters": 87571589,
+      "accuracy_aptos_clean_test": "84.18%",
+      "qwk": 0.9065,
+      "binary_sensitivity": "94.17%",
+      "binary_specificity": "93.27%",
+      "target_deployment": "Clinical Workstations & Central Hospitals"
+    },
+    "tier2_edge": {
+      "architecture": "efficientnet_b0",
+      "model_name": "EfficientNet-B0",
+      "input_size": [224, 224],
+      "parameters": 4010000,
+      "accuracy_aptos": "83.20% - 85.30%",
+      "cpu_latency": "< 250 ms",
+      "target_deployment": "Point-of-Care & Rural Field Screening"
+    }
+  },
+  "normalization": {
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225]
+  }
+}

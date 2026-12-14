@@ -1,0 +1,37 @@
+# Secrets & environment files
+.env
+.env.*
+kaggle.json
+training/.secrets/
+
+# Datasets & model weights
+training/data/
+training/checkpoints/
+ai_worker/model/weights/*
+!ai_worker/model/weights/.gitkeep
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# Exclude team starter scaffolds from this pure AI/ML repo
+backend_java/
+frontend_netra/
+.git_backup/
+
+# Python, Java & Node artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+.next/
+target/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

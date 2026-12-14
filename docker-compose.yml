@@ -1,0 +1,30 @@
+services:
+  ai_worker:
+    build:
+      context: ./ai_worker
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./ai_worker/.env.example
+    volumes:
+      - ./ai_worker/model/weights:/app/model/weights:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/internal/ai/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: netra
+      POSTGRES_USER: netra
+      POSTGRES_PASSWORD: netra_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - netra_pgdata:/var/lib/postgresql/data
+
+volumes:
+  netra_pgdata:
