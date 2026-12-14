@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     tier1_weights_path: str = "model/weights/hospital_cnn.pt"
     tier2_weights_path: str = "model/weights/classifier.pt"
     detector_weights_path: str = "model/weights/detector.pt"
+    auto_download_weights: bool = True
+    weights_release_base_url: str = "https://github.com/ThunderTorpedo/Netra/releases/download/v1.0.0"
 
     # Tier routing & preprocessing
     default_tier: str = "hospital"  # "hospital", "edge", or "auto"

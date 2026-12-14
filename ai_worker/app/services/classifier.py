@@ -21,6 +21,7 @@ from app.utils.image_processing import (
     bgr_to_rgb,
     resize_for_model,
 )
+from app.utils.weights import ensure_weight_file
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,11 @@ class DRClassifier:
 
     def _load_tier1_model(self) -> None:
         try:
+            ensure_weight_file(
+                self.tier1_weights_path,
+                base_url=settings.weights_release_base_url,
+                enabled=settings.auto_download_weights,
+            )
             model, loaded = build_tier1_hospital_model(
                 weights_path=self.tier1_weights_path,
                 device=self.device,
@@ -117,6 +123,11 @@ class DRClassifier:
 
     def _load_tier2_model(self) -> None:
         try:
+            ensure_weight_file(
+                self.tier2_weights_path,
+                base_url=settings.weights_release_base_url,
+                enabled=settings.auto_download_weights,
+            )
             if self.tier2_weights_path.exists():
                 model = efficientnet_b0(weights=None)
                 model.classifier[1] = nn.Linear(model.classifier[1].in_features, 5)

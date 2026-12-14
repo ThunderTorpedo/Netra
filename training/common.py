@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import urllib.request
 import cv2
 import numpy as np
 import torch
@@ -100,11 +102,43 @@ def resize_hw(image: np.ndarray, size_hw: tuple[int, int], interpolation: int = 
     return cv2.resize(image, (size_hw[1], size_hw[0]), interpolation=interpolation)
 
 
+DEFAULT_RELEASE_BASE_URL = os.environ.get(
+    "WEIGHTS_RELEASE_BASE_URL",
+    "https://github.com/ThunderTorpedo/Netra/releases/download/v1.0.0",
+)
+
+
+def ensure_weight_file(path: Path, base_url: str = DEFAULT_RELEASE_BASE_URL) -> Path:
+    """Download a missing weight file from GitHub Releases if not present locally."""
+    if path.exists():
+        return path
+
+    url = f"{base_url.rstrip('/')}/{path.name}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    print(f"Weights not found locally. Downloading {path.name} from {url}...")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "netra-cli"})
+        with urllib.request.urlopen(req, timeout=60) as resp, tmp_path.open("wb") as out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+        tmp_path.replace(path)
+        return path
+    except Exception as exc:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise FileNotFoundError(
+            f"Weights not found at {path} and auto-download failed ({exc}). "
+            f"Download them from {url} into {path.parent}."
+        ) from exc
+
+
 def load_tier1_model(weights_path: Path | None, device: torch.device) -> nn.Module:
     """Load Tier 1 weights (auto-detecting ConvNeXt vs. legacy Conv2D checkpoints)."""
-    path = weights_path or TIER1_WEIGHTS
-    if not path.exists():
-        raise FileNotFoundError(f"Tier 1 weights not found at {path}")
+    path = ensure_weight_file(weights_path or TIER1_WEIGHTS)
 
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     arch = None
@@ -152,9 +186,7 @@ def load_tier1_model(weights_path: Path | None, device: torch.device) -> nn.Modu
 
 
 def load_tier2_model(weights_path: Path | None, device: torch.device) -> nn.Module:
-    path = weights_path or TIER2_WEIGHTS
-    if not path.exists():
-        raise FileNotFoundError(f"Tier 2 weights not found at {path}")
+    path = ensure_weight_file(weights_path or TIER2_WEIGHTS)
 
     model = efficientnet_b0(weights=None)
     model.classifier[1] = nn.Linear(model.classifier[1].in_features, 5)

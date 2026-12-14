@@ -1,6 +1,6 @@
 # NETRA-AI Model Weights
 
-Place trained PyTorch model files inside `model/weights/` so `ai_worker` switches from stub mode to real inference automatically at startup.
+When `AUTO_DOWNLOAD_WEIGHTS=true` (the default), missing weights are downloaded automatically from GitHub Releases (`v1.0.0`) on first startup into `model/weights/`. You can also place trained PyTorch model files here manually.
 
 ## Expected Weight Files
 

@@ -79,11 +79,11 @@ curl -X POST "http://localhost:8000/internal/ai/analyze?tier=auto" -F "file=@sca
 ```
 
 ### Model weights
-Trained `.pt` files are too large for Git (>100 MB) and are excluded via `.gitignore`. Put your trained weights in `ai_worker/model/weights/`:
+Trained `.pt` files are too large for Git (>100 MB) and are hosted under [GitHub Releases (`v1.0.0`)](https://github.com/ThunderTorpedo/Netra/releases/tag/v1.0.0):
 * `hospital_cnn.pt` (Tier 1 `ConvNeXt-Base`)
 * `classifier.pt` (Tier 2 `EfficientNet-B0`)
 
-If weight files are missing, the API falls back to deterministic mock outputs so endpoints and tests can still run.
+When you start the FastAPI server or run `training/infer.py`, any missing weights in `ai_worker/model/weights/` are **downloaded automatically on first run** (set `AUTO_DOWNLOAD_WEIGHTS=false` to disable). If weights cannot be fetched offline, the API falls back to deterministic mock outputs so tests and endpoints still run.
 
 ### CLI inference & evaluation
 ```bash
