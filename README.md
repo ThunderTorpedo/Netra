@@ -1,97 +1,72 @@
-# NETRA AI - Dual-Tier Diabetic Retinopathy Screening
+# NETRA AI
 
-NETRA AI is the deep learning inference microservice and model training pipeline for five-stage Diabetic Retinopathy (DR) grading on the APTOS 0–4 scale (`No DR`, `Mild`, `Moderate`, `Severe`, `Proliferative`). It pairs a lightweight edge model for fast screening with a larger workstation model for confirmatory grading, fronted by automated image quality assessment and contrast restoration.
+NETRA AI is a FastAPI inference service and PyTorch training pipeline for five-stage Diabetic Retinopathy (DR) grading on the APTOS 0-4 scale (`No DR`, `Mild`, `Moderate`, `Severe`, `Proliferative`). It supports both a heavy workstation model and a lightweight edge model, along with image quality filtering and contrast enhancement before inference.
 
-*Developed as the AI backend and deep learning pipeline for the NETRA team project.*
+## Pipeline Overview
 
-![NETRA Workflow](docs/project_workflow.jpg)
+When an image is posted to `/internal/ai/analyze`, it goes through four steps:
 
-## How It Works
+1. **Quality check (`ai_worker/app/services/quality.py`):** Computes blur via Laplacian variance and checks exposure while masking out dark circular border padding. Low-quality scans return `RETAKE_REQUIRED` immediately.
+2. **Optical restoration (`ai_worker/app/utils/image_processing.py`):** Applies CLAHE on the luminance channel in CIE L*a*b* space followed by Gaussian unsharp masking to bring out vessels and lesions.
+3. **Dual-tier classification (`ai_worker/app/services/classifier.py`):**
+   * `hospital`: `ConvNeXt-Base` (`256x256`), trained on a class-balanced 28k APTOS 2019 pipeline.
+   * `edge`: `EfficientNet-B0` (`224x224`) for lower-resource CPU environments.
+   * `auto`: Runs `edge` first and escalates to `hospital` when `grade >= 2` or confidence is below `0.60`.
+4. **Lesion detection and referral verdict (`ai_worker/app/services/pipeline.py`):** Outputs normalized lesion bounding boxes and returns either `URGENT_REFERRAL` (`grade >= 2` or `referable_probability >= 0.40`) or `ROUTINE_ANNUAL_CHECK`.
 
-Every scan sent to `POST /internal/ai/analyze` runs through four stages:
-
-1. **Image Quality Check (`ai_worker/app/services/quality.py`):** Measures blur (Laplacian variance) and exposure (ignoring black circular background padding). Blurry or poorly exposed scans immediately return `RETAKE_REQUIRED`.
-2. **Optical Restoration (`ai_worker/app/utils/image_processing.py`):** Enhances retinal vessel and lesion contrast using CIE $L^*a^*b^*$ L-channel CLAHE + Gaussian unsharp masking.
-3. **Dual-Tier Classification (`ai_worker/app/services/classifier.py`):**
-   * **`hospital` (Tier 1):** `ConvNeXt-Base` (`256×256`), trained on a class-balanced 28k APTOS 2019 pipeline.
-   * **`edge` (Tier 2):** `EfficientNet-B0` (`224×224`) for low-resource CPU screening.
-   * **`auto`:** Runs Tier 2 first and automatically escalates referable ($\text{Grade} \ge 2$) or low-confidence (`< 0.60`) scans to Tier 1.
-4. **Lesion Detection & Referral Verdict (`ai_worker/app/services/pipeline.py`):** Returns normalized bounding boxes (currently deterministic stubs when `detector.pt` is absent) and outputs `URGENT_REFERRAL` ($\text{Grade} \ge 2$ or `referable_probability >= 0.40`) or `ROUTINE_ANNUAL_CHECK`.
-
-## Results (APTOS 2019 Clean Test Split, 550 Scans)
+## Evaluation Results (APTOS 2019 Test Split, 550 Scans)
 
 | Metric | Tier 1 (`ConvNeXt-Base`) |
 |---|---:|
-| **5-Grade Accuracy** | **84.18%** |
-| **Quadratic Weighted Kappa (QWK)** | **0.9065** |
-| **Referable Sensitivity ($\text{Grade} \ge 2$)** | **94.17%** |
-| **Referable Specificity** | **93.27%** |
-| **GPU Inference Speed** | **~24.3 ms / scan** (RTX 4060 Laptop) |
+| 5-Grade Accuracy | 84.18% |
+| Quadratic Weighted Kappa (QWK) | 0.9065 |
+| Referable Sensitivity (Grade >= 2) | 94.17% |
+| Referable Specificity | 93.27% |
+| GPU Inference Latency | ~24.3 ms / scan (RTX 4060 Laptop) |
 
-*Note: Zero Grade 3 (Severe) or Grade 4 (Proliferative) scans were misclassified as Grade 0 (No DR).*
+## Repository Layout
 
-## Project Layout
+* `ai_worker/` - FastAPI server, Pydantic schemas, IQA, model loaders, and 25 unit/integration tests
+* `training/` - Colab notebooks, training scripts (`train_convnext.py`, `train_cnn.py`), evaluation (`evaluate.py`), CLI inference (`infer.py`), and model configs
+* `docs/` - Research paper draft and diagrams
+* `docker-compose.yml` - Local setup for `ai_worker` and PostgreSQL
 
-```text
-Netra/
-├── ai_worker/              # FastAPI inference API, schemas, IQA, model loaders & tests
-│   ├── app/                # Routes, pipeline, classifier, IQA, detector, schemas
-│   ├── model/weights/      # Drop hospital_cnn.pt & classifier.pt here (gitignored)
-│   ├── tests/              # 25 unit & API integration tests
-│   └── Dockerfile
-├── training/               # Training scripts, Colab notebooks, evaluation & configs
-│   ├── notebooks/          # Train_Option2_Balanced_28k_Colab.ipynb + experiments
-│   ├── configs/            # classifier_config.json & training history JSONs
-│   ├── common.py           # Shared architectures, restoration & weight loaders
-│   ├── train_convnext.py   # Local ConvNeXt fine-tuning
-│   ├── train_cnn.py        # Legacy 5-layer CNN trainer
-│   ├── evaluate.py         # Benchmark & confusion matrix script
-│   ├── infer.py            # Single-image CLI inference
-│   └── inspect_checkpoint.py
-├── docs/                   # Paper draft & workflow diagram
-├── docker-compose.yml      # Runs ai_worker + PostgreSQL locally
-├── README.md
-└── LICENSE
-```
+## API Endpoints
 
-## API Endpoints (`ai_worker`)
-
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/internal/ai/quality-check` | Fast sharpness & exposure IQA gate (`GRADABLE` / `RETAKE_REQUIRED`) |
-| `POST` | `/internal/ai/analyze` | Full pipeline (`?tier=hospital\|edge\|auto&restore=true\|false`) |
-| `GET` | `/internal/ai/health` | Liveness/readiness probe |
-| `GET` | `/internal/ai/model-info` | Active model architecture, parameter count, and input dimensions |
+| `POST` | `/internal/ai/quality-check` | Runs blur and exposure checks (`GRADABLE` / `RETAKE_REQUIRED`) |
+| `POST` | `/internal/ai/analyze` | Runs the full pipeline (`?tier=hospital\|edge\|auto&restore=true\|false`) |
+| `GET` | `/internal/ai/health` | Service health and model-load status |
+| `GET` | `/internal/ai/model-info` | Active model architecture, parameter count, and input size |
 
-## Running Locally
+## Setup & Usage
 
-### AI Worker & Tests
+### Run the FastAPI worker and tests
 ```bash
 cd ai_worker
 python -m venv .venv
-.venv\Scripts\activate          # Windows (or: source .venv/bin/activate on Linux/Mac)
+.venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run the 25 unit & API integration tests
 pytest tests/ -v
-
-# Start the FastAPI server (docs at http://localhost:8000/internal/ai/docs)
 uvicorn app.main:app --reload --port 8000
 ```
+Interactive API docs are available at `http://localhost:8000/internal/ai/docs`.
 
-### Model Weights
-Trained `.pt` weights exceed GitHub's 100 MB limit and are excluded from Git. Place trained weights in `ai_worker/model/weights/`:
+### Model weights
+Trained `.pt` files are too large for Git (>100 MB) and are excluded via `.gitignore`. Put your trained weights in `ai_worker/model/weights/`:
 * `hospital_cnn.pt` (Tier 1 `ConvNeXt-Base`)
 * `classifier.pt` (Tier 2 `EfficientNet-B0`)
 
-Without weight files, `ai_worker` starts cleanly in **stub mode** for API and integration testing.
+If weight files are missing, the API falls back to deterministic mock outputs so endpoints and tests can still run.
 
-### Standalone CLI Inference & Evaluation
+### CLI inference & evaluation
 ```bash
-# Single image
+# Run inference on one scan
 python training/infer.py --image path/to/scan.jpg --tier hospital
 
-# Evaluate on local APTOS split (expects training/data/aptos_224)
+# Evaluate on local APTOS dataset (expects training/data/aptos_224)
 python training/evaluate.py --tier hospital
 ```
 
@@ -102,12 +77,12 @@ docker compose up --build
 
 ## Future Scope
 
-*(Note: The APTOS 2019 dataset pipeline and the 5-stage DR classification models, Tier 1 `ConvNeXt-Base` (`hospital_cnn.pt`) and Tier 2 `EfficientNet-B0` (`classifier.pt`), are already trained, integrated, and verified. Only the items below are future extensions.)*
+The APTOS 2019 pipeline and the 5-grade DR classifiers (`hospital_cnn.pt` and `classifier.pt`) are trained and integrated. Next planned additions:
 
-* **Spring Boot Backend Orchestrator:** Build patient record persistence (PostgreSQL + Flyway), authentication, and referral routing to consume `/internal/ai/analyze`.
-* **Clinician & Technician Frontend:** Build a Next.js upload, quality-retake warning, and Grad-CAM/lesion review dashboard.
-* **Lesion Bounding-Box Localization (`detector.pt`):** Currently `lesion_detector.py` returns deterministic stub boxes; training a dedicated object detector (microaneurysms, haemorrhages, exudates) is planned next.
-* **Edge Optimization:** Export Tier 2 to INT8-quantized ONNX Runtime and benchmark end-to-end latency on CPU/tablet hardware.
+* **Spring Boot Backend:** Patient persistence (PostgreSQL + Flyway), authentication, and referral routing calling `/internal/ai/analyze`.
+* **Web Frontend:** Next.js interface for scan uploads, retake warnings, and visual review.
+* **Lesion Detector (`detector.pt`):** Train dedicated bounding-box weights for microaneurysms, haemorrhages, and exudates.
+* **Edge Quantization:** Export Tier 2 to INT8 ONNX Runtime for faster CPU/tablet inference.
 
 ## License
 
